@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Encampment Access by Walking Distance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: transparent;
+      color: #ffffff;
+    }
+    main { max-width: 1100px; margin: 0 auto; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 24px;
+      align-items: center;
+      margin-bottom: 12px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .legend-item { display: flex; align-items: center; gap: 8px; }
+    svg { width: 100%; height: auto; display: block; }
+    svg text {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .tnum { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="legend" id="legend"></div>
+    <svg viewBox="0 0 1000 520" id="chart" role="img"
+         aria-label="Line chart showing percent of encampment sites with access to each utility type by walking distance."></svg>
+  </main>
+  <script>
+    const SVG = "http://www.w3.org/2000/svg";
+
+    // ---- distance formatting (shared with the other charts) ----
+    const M_PER_FT = 0.3048;
+    const M_PER_MI = 1609.344;
+    function formatDistance(meters) {
+      const miles = meters / M_PER_MI;
+      if (miles < 0.1) {
+        return `${Math.round((meters / M_PER_FT) / 10) * 10} ft`;
+      }
+      const mi = Math.ceil(miles * 100) / 100;        // round up to 2 decimals
+      return `${parseFloat(mi.toFixed(2))} mi`;       // trim trailing zeros
+    }
+
+    // ---- data ----
+    const distances = [0, 76.2, 152.4, 304.8, 402.336, 804.672, 1609.344, 3218.688];
+    const series = {
+      Transit: [0.0, 28.4, 64.2, 91.8, 96.1, 99.5, 99.9, 100.0],
+      Park:    [0.0, 18.7, 42.3, 71.5, 80.4, 92.8, 98.1,  99.8],
+      Food:    [0.0,  3.6, 11.4, 31.2, 41.7, 71.4, 90.5,  97.9],
+      Shelter: [0.0,  0.9,  3.2, 10.5, 16.1, 38.4, 60.7,  78.3],
+    };
+    const utils = [
+      { name: "Transit", color: "#EB450E", shape: "circle"   },
+      { name: "Park",    color: "#D4F57A", shape: "triangle" },
+      { name: "Food",    color: "#B69D74", shape: "square"   },
+      { name: "Shelter", color: "#F5F2EB", shape: "diamond"  },
+    ];
+
+    // ---- geometry ----
+    const W = 1000, H = 520;
+    const M = { top: 30, right: 40, bottom: 60, left: 70 };
+    const innerW = W - M.left - M.right;   // 890
+    const innerH = H - M.top - M.bottom;   // 430
+    const maxVal = 3218.688;               // 2 mi in meters
+
+    const xScale = m => M.left + (Math.sqrt(m) / Math.sqrt(maxVal)) * innerW;
+    const yScale = p => M.top + (1 - p / 100) * innerH;
+
+    const chart = document.getElementById("chart");
+    function el(tag, attrs, text) {
+      const e = document.createElementNS(SVG, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      return e;
+    }
+    function markerEl(shape, x, y, color) {
+      if (shape === "circle")   return el("circle",  { cx: x, cy: y, r: 4, fill: color });
+      if (shape === "square")   return el("rect",    { x: x - 3.5, y: y - 3.5, width: 7, height: 7, fill: color });
+      if (shape === "triangle") return el("polygon", { points: `${x},${y-5} ${x-4.5},${y+4} ${x+4.5},${y+4}`, fill: color });
+      if (shape === "diamond")  return el("polygon", { points: `${x},${y-5} ${x+4},${y} ${x},${y+5} ${x-4},${y}`, fill: color });
+    }
+
+    const yTicks = [0, 25, 50, 75, 100];
+
+    // 1) horizontal gridlines (behind everything)
+    yTicks.forEach(p => {
+      const y = yScale(p);
+      chart.appendChild(el("line", {
+        x1: M.left, y1: y, x2: M.left + innerW, y2: y,
+        stroke: "rgba(255,255,255,0.08)", "stroke-width": 1
+      }));
+    });
+
+    // 2) 5-min walk reference line (vertical dashed at 400 m)
+    const refX = xScale(400);
+    chart.appendChild(el("line", {
+      x1: refX, y1: M.top, x2: refX, y2: M.top + innerH,
+      stroke: "rgba(255,255,255,0.35)", "stroke-width": 1, "stroke-dasharray": "4,4"
+    }));
+    chart.appendChild(el("text", {
+      x: refX + 5, y: M.top + 11,
+      fill: "rgba(255,255,255,0.55)", "font-size": 10,
+      "font-style": "italic", "text-anchor": "start"
+    }, "5-min walk"));
+
+    // 3) data lines
+    utils.forEach(u => {
+      const pts = distances.map((m, i) =>
+        `${i === 0 ? "M" : "L"} ${xScale(m)},${yScale(series[u.name][i])}`).join(" ");
+      chart.appendChild(el("path", {
+        d: pts, fill: "none", stroke: u.color, "stroke-width": 2.5,
+        "stroke-linecap": "round", "stroke-linejoin": "round"
+      }));
+    });
+
+    // 4) markers (on top of lines)
+    utils.forEach(u => {
+      distances.forEach((m, i) => {
+        chart.appendChild(markerEl(u.shape, xScale(m), yScale(series[u.name][i]), u.color));
+      });
+    });
+
+    // 5) axes
+    chart.appendChild(el("line", {
+      x1: M.left, y1: M.top, x2: M.left, y2: M.top + innerH,
+      stroke: "rgba(255,255,255,0.25)", "stroke-width": 1
+    }));
+    chart.appendChild(el("line", {
+      x1: M.left, y1: M.top + innerH, x2: M.left + innerW, y2: M.top + innerH,
+      stroke: "rgba(255,255,255,0.25)", "stroke-width": 1
+    }));
+
+    // y-axis tick labels
+    yTicks.forEach(p => {
+      chart.appendChild(el("text", {
+        x: M.left - 10, y: yScale(p),
+        fill: "rgba(255,255,255,0.75)", "font-size": 11,
+        "text-anchor": "end", "dominant-baseline": "middle", class: "tnum"
+      }, p + "%"));
+    });
+
+    // x-axis tick labels (rendered via formatDistance — no raw meters)
+    distances.forEach(m => {
+      chart.appendChild(el("text", {
+        x: xScale(m), y: M.top + innerH + 18,
+        fill: "rgba(255,255,255,0.75)", "font-size": 11,
+        "text-anchor": "middle", class: "tnum"
+      }, formatDistance(m)));
+    });
+
+    // axis titles
+    chart.appendChild(el("text", {
+      x: M.left + innerW / 2, y: H - 14,
+      fill: "rgba(255,255,255,0.75)", "font-size": 12, "text-anchor": "middle"
+    }, "Walking distance"));
+
+    const yTitleX = 20, yTitleY = M.top + innerH / 2;
+    chart.appendChild(el("text", {
+      x: yTitleX, y: yTitleY,
+      fill: "rgba(255,255,255,0.75)", "font-size": 12, "text-anchor": "middle",
+      transform: `rotate(-90, ${yTitleX}, ${yTitleY})`
+    }, "% of encampment sites with access"));
+
+    // ---- legend (HTML, with inline SVG markers) ----
+    const legend = document.getElementById("legend");
+    utils.forEach(u => {
+      const item = document.createElement("div");
+      item.className = "legend-item";
+      const svg = document.createElementNS(SVG, "svg");
+      svg.setAttribute("width", 14); svg.setAttribute("height", 14);
+      svg.setAttribute("viewBox", "0 0 14 14");
+      svg.appendChild(markerEl(u.shape, 7, 7, u.color));
+      const span = document.createElement("span");
+      span.textContent = u.name;
+      item.append(svg, span);
+      legend.appendChild(item);
+    });
+  </script>
+</body>
+</html>
